@@ -715,7 +715,7 @@ document.getElementById('start').addEventListener('click',()=>{
   initAudio();started=true;document.getElementById('intro').classList.add('hidden');toast('出發巡邏囉！');
 });
 // ---------- gyro steering ----------
-const gyro={on:false,seen:false,fresh:false,need:false,raw:0,zero:0,land:false,prevCruise:false};
+const gyro={on:false,seen:false,fresh:false,need:false,refA:null,lastLand:-99,raw:0,zero:0,land:false,prevCruise:false};
 const GYRO_GAIN=MAXW/(PI/2),GYRO_DZ=2*PI/180; // 90deg of phone rotation = full lock
 const DEG=PI/180;
 function scrAngle(){
@@ -727,7 +727,8 @@ function onOri(e){
   gyro.seen=true;
   const b=e.beta*DEG,g=e.gamma*DEG;
   // world "up" in device coordinates, then in screen coordinates
-  const ux=-Math.cos(b)*Math.sin(g),uy=Math.sin(b),A=scrAngle()*DEG;
+  const ux=-Math.cos(b)*Math.sin(g),uy=Math.sin(b),A=(gyro.refA!==null?gyro.refA:scrAngle())*DEG; // fixed for the session: auto-rotation mid-turn must not shift the angle
+ 
   const sx=ux*Math.cos(A)-uy*Math.sin(A),sy=ux*Math.sin(A)+uy*Math.cos(A);
   if(Math.hypot(sx,sy)<0.35)return; // phone lying flat: roll undefined, keep last value
   gyro.raw=-Math.atan2(sx,sy); // clockwise positive, like wheelAngle
@@ -756,7 +757,7 @@ async function enableGyro(){
       if(r!=='granted'){toast('沒有授權動作感測器');return;}
     }
   }catch(err){toast('無法開啟動作感測器');return;}
-  gyro.seen=false;gyro.fresh=false;gyro.need=true;gyro.on=true;gyro.prevCruise=cruise;
+  gyro.seen=false;gyro.fresh=false;gyro.need=true;gyro.refA=null;gyro.on=true;gyro.prevCruise=cruise;
   window.addEventListener('deviceorientation',onOri);
   setCruise(true);refreshGyroUi();gyro.land=false; // re-centre when landscape mode kicks in
   toast(window.innerWidth>window.innerHeight?'轉轉手機開車吧 🎮':'請把手機橫過來 🎮');
@@ -828,11 +829,20 @@ let T=0;
 function update(dt){
   T+=dt;
   // wheel
-  const land=gyro.on&&window.innerWidth>window.innerHeight;
+  const vpLand=window.innerWidth>window.innerHeight;
+  // while a turn is held the OS may auto-rotate to portrait: keep the steering session alive instead of dropping it
+  const held=gyro.land&&gyro.fresh&&Math.abs(angDiff(gyro.raw,gyro.zero))>0.35;
+  const land=gyro.on&&(vpLand||held);
   if(land!==gyro.land){
     gyro.land=land;document.body.classList.toggle('gyro-land',land);
-    if(land){gyro.fresh=false;gyro.need=true;wDrag=null;} // wait for a fresh sample; that pose becomes straight-ahead
+    if(land){
+      wDrag=null;
+      if(T-gyro.lastLand>2||gyro.refA===null){ // a brief drop out of landscape keeps the old calibration
+        gyro.fresh=false;gyro.need=true;gyro.refA=scrAngle(); // wait for a fresh sample; that pose becomes straight-ahead
+      }
+    }
   }
+  if(land)gyro.lastLand=T;
   if(!wDrag){
     if(keys.l||keys.r){wheelAngle=clamp(wheelAngle+((keys.r?1:0)-(keys.l?1:0))*4.2*dt,-MAXW,MAXW);}
     else if(land&&gyro.fresh){
