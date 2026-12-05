@@ -269,7 +269,7 @@ function addBuilding(x,z){
     grp.add(outl);grp.add(cone);
     grp.scale.set(w*1.18,rh,d*1.18);grp.position.set(x,h+rh/2-0.1,z);scene.add(grp);
   }
-  colliders.push({x:x,z:z,hw:w/2+0.2,hd:d/2+0.2,h:h});
+  colliders.push({x:x,z:z,hw:w/2+0.2,hd:d/2+0.2,h:h,top:ry===3?h+3.2:h+w*0.5+2});
 }
 function pad(cx,cz,c){const p=flat(new THREE.PlaneGeometry(36,36),c,0.04);p.position.x=cx;p.position.z=cz;scene.add(p);}
 
@@ -290,7 +290,7 @@ function buildStation(cx,cz){
   const sg=starGeo(2.4,1.1);const star=new THREE.Mesh(sg,M(0xffd34d));star.position.y=13.2;
   const so=new THREE.Mesh(sg,OUT);so.scale.setScalar(1.1);star.add(so);g.add(star);
   scene.add(g);
-  colliders.push({x:cx,z:cz,hw:8.3,hd:6.3,h:10});
+  colliders.push({x:cx,z:cz,hw:8.3,hd:6.3,h:10,top:14});
   addTree(cx-14,cz+14,1,pick(GREENS));addTree(cx+14,cz+14,1,pick(PINKS));
   addTree(cx-14,cz-14,1,pick(GREENS));addTree(cx+14,cz-14,1,pick(GREENS));
 }
@@ -874,7 +874,7 @@ function update(dt){
     const qx=P.x-fx*t,qz=P.z-fz*t;let blocked=false;
     for(let i=0;i<colliders.length;i++){
       const c=colliders[i];
-      if(c.h&&c.h>camY-0.8&&Math.abs(qx-c.x)<c.hw+0.8&&Math.abs(qz-c.z)<c.hd+0.8){blocked=true;break;}
+      if(c.top&&c.top>1.5+(camY-1.5)*t/want&&Math.abs(qx-c.x)<c.hw+0.8&&Math.abs(qz-c.z)<c.hd+0.8){blocked=true;break;}
     }
     if(blocked){want=Math.max(3,t-1);break;}
   }
