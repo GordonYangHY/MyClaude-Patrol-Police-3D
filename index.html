@@ -787,7 +787,7 @@ gyroBtnEl.addEventListener('click',toggleGyro);
 gyroStartEl.addEventListener('click',toggleGyro);
 document.getElementById('recenter').addEventListener('click',()=>{gyro.zero=gyro.raw;toast('方向盤歸零了');});
 
-document.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
+document.addEventListener('touchmove',e=>{if(e.target.closest&&e.target.closest('#intro'))return;e.preventDefault();},{passive:false}); // intro card may scroll; gameplay may not
 document.addEventListener('gesturestart',e=>e.preventDefault());
 window.addEventListener('keydown',e=>{
   const k=e.key;
