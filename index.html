@@ -715,7 +715,7 @@ document.getElementById('start').addEventListener('click',()=>{
   initAudio();started=true;document.getElementById('intro').classList.add('hidden');toast('出發巡邏囉！');
 });
 // ---------- gyro steering ----------
-const gyro={on:false,seen:false,fresh:false,need:false,refA:null,lastLand:-99,raw:0,zero:0,land:false,prevCruise:false};
+const gyro={on:false,seen:false,fresh:false,need:false,refA:null,lastLand:-99,cls:false,raw:0,zero:0,land:false,prevCruise:false};
 const GYRO_GAIN=MAXW/(PI/2),GYRO_DZ=2*PI/180; // 90deg of phone rotation = full lock
 const DEG=PI/180;
 function scrAngle(){
@@ -761,7 +761,7 @@ async function enableGyro(){
   window.addEventListener('deviceorientation',onOri);
   setCruise(true);refreshGyroUi();gyro.land=false; // re-centre when landscape mode kicks in
   toast(window.innerWidth>window.innerHeight?'轉轉手機開車吧 🎮':'請把手機橫過來 🎮');
-  setTimeout(()=>{if(gyro.on&&!gyro.seen){toast('偵測不到動作感測器');disableGyro();}},1500);
+  setTimeout(()=>{if(!gyro.on)return;if(!gyro.seen){toast('偵測不到動作感測器');disableGyro();}else if(!gyro.fresh)toast('把手機立起來拿，才抓得到角度');},1500);
 }
 function toggleGyro(){gyro.on?disableGyro():enableGyro();}
 gyroBtnEl.addEventListener('click',toggleGyro);
@@ -834,7 +834,7 @@ function update(dt){
   const held=gyro.land&&gyro.fresh&&Math.abs(angDiff(gyro.raw,gyro.zero))>0.35;
   const land=gyro.on&&(vpLand||held);
   if(land!==gyro.land){
-    gyro.land=land;document.body.classList.toggle('gyro-land',land);
+    gyro.land=land;
     if(land){
       wDrag=null;
       if(T-gyro.lastLand>2||gyro.refA===null){ // a brief drop out of landscape keeps the old calibration
@@ -843,9 +843,12 @@ function update(dt){
     }
   }
   if(land)gyro.lastLand=T;
+  // touch wheel/layout only gives way once a usable sensor sample exists; until then touch steering stays
+  const useGyro=land&&gyro.fresh;
+  if(useGyro!==gyro.cls){gyro.cls=useGyro;document.body.classList.toggle('gyro-land',useGyro);if(useGyro)wDrag=null;}
   if(!wDrag){
     if(keys.l||keys.r){wheelAngle=clamp(wheelAngle+((keys.r?1:0)-(keys.l?1:0))*4.2*dt,-MAXW,MAXW);}
-    else if(land&&gyro.fresh){
+    else if(useGyro){
       let a=angDiff(gyro.raw,gyro.zero);
       a=Math.abs(a)<GYRO_DZ?0:a-Math.sign(a)*GYRO_DZ;
       const tgt=clamp(a*GYRO_GAIN,-MAXW,MAXW);
