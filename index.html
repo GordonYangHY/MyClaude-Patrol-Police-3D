@@ -734,7 +734,8 @@ document.getElementById('start').addEventListener('click',()=>{
 });
 // ---------- gyro steering ----------
 const gyro={on:false,seen:false,fresh:false,need:false,refA:null,lastLand:-99,cls:false,raw:0,zero:0,land:false,prevCruise:false};
-const GYRO_GAIN=MAXW/(PI/2),GYRO_DZ=2*PI/180; // 90deg of phone rotation = full lock
+const GYRO_FULL=45*PI/180; // phone rotation (rad) that gives full wheel lock: smaller = more sensitive
+const GYRO_GAIN=MAXW/GYRO_FULL,GYRO_DZ=2*PI/180;
 const DEG=PI/180;
 function scrAngle(){
   if(screen.orientation&&typeof screen.orientation.angle==='number')return screen.orientation.angle;
