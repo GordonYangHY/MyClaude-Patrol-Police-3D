@@ -418,7 +418,7 @@ const npcs=[];
 function makeNpc(k){
   const car=buildCar({police:false,body:NPC_COL[k%NPC_COL.length],cabin:0xffffff});
   scene.add(car.group);
-  const n={car:car,axis:rnd()<0.5?'x':'z',dir:rnd()<0.5?1:-1,k:Math.floor(rnd()*6),speed:6.5+rnd()*3,pause:0,cool:0,x:0,z:0,h:0};
+  const n={car:car,axis:rnd()<0.5?'x':'z',dir:rnd()<0.5?1:-1,k:Math.floor(rnd()*6),speed:6.5+rnd()*3,pause:0,cool:0,x:0,z:0,h:0,id:k,wait:0,slow:1};
   const a=(rnd()*2-1)*100;
   if(n.axis==='z'){n.x=RC[n.k]-3*n.dir;n.z=a;n.h=n.dir>0?0:PI;}
   else{n.z=RC[n.k]+3*n.dir;n.x=a;n.h=n.dir>0?PI/2:-PI/2;}
@@ -427,10 +427,42 @@ function makeNpc(k){
 }
 for(let i=0;i<8;i++)makeNpc(i);
 function targetHeading(n){return n.axis==='z'?(n.dir>0?0:PI):(n.dir>0?PI/2:-PI/2);}
+// car-following / right-of-way: returns 0..1 speed scale so vehicles never drive through each other
+const LOOK=10,GAP=4.8;
+function slowFactor(n,dt){
+  const fx=n.axis==='x'?n.dir:0,fz=n.axis==='z'?n.dir:0;
+  let sl=1,blockedCross=false;
+  const others=npcs.slice();if(TH.active)others.push(TH);
+  for(let i=0;i<others.length;i++){
+    const o=others[i];if(o===n)continue;
+    const dx=o.x-n.x,dz=o.z-n.z,along=dx*fx+dz*fz,lat=Math.abs(dx*fz-dz*fx);
+    if(along<=0||along>LOOK||lat>2.7)continue;
+    const ofx=o.axis==='x'?o.dir:0,ofz=o.axis==='z'?o.dir:0,dot=ofx*fx+ofz*fz;
+    const f=clamp((along-GAP)/(LOOK-GAP),0,1);
+    if(dot>0.5){sl=Math.min(sl,f);}                       // leader in my lane: always keep distance
+    else if(o.id<n.id&&o.pause<=0){sl=Math.min(sl,f);if(f<0.05)blockedCross=true;} // crossing/oncoming: lower id has priority
+  }
+  // the player's car is also an obstacle
+  {
+    const dx=P.x-n.x,dz=P.z-n.z,along=dx*fx+dz*fz,lat=Math.abs(dx*fz-dz*fx);
+    if(along>0&&along<LOOK&&lat<2.7){const f=clamp((along-GAP)/(LOOK-GAP),0,1);sl=Math.min(sl,f);if(f<0.05)blockedCross=true;}
+  }
+  n.wait=blockedCross?n.wait+dt:0;
+  if(n.wait>3.5)sl=Math.max(sl,0.6); // break rare crossing deadlocks (separation below still prevents overlap)
+  return sl;
+}
+function separateVehicles(){
+  const v=npcs.slice();if(TH.active)v.push(TH);
+  for(let i=0;i<v.length;i++)for(let j=i+1;j<v.length;j++){
+    const a=v[i],b=v[j],dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+    if(d<3.7){const p=(3.7-d)/2/(d||1);const ux=d?dx*p:p,uz=d?dz*p:0;a.x-=ux;a.z-=uz;b.x+=ux;b.z+=uz;}
+  }
+}
 function updateNpc(n,dt){
   if(n.pause>0){n.pause-=dt;}
   else{
-    const mv=n.speed*dt;
+    n.slow=slowFactor(n,dt);
+    const mv=n.speed*n.slow*dt;
     const prev=n.axis==='z'?n.z:n.x;
     if(n.axis==='z')n.z+=n.dir*mv;else n.x+=n.dir*mv;
     const cur=n.axis==='z'?n.z:n.x;
@@ -480,7 +512,7 @@ function updateNpc(n,dt){
   else{n.z+=(RC[n.k]+3*n.dir-n.z)*Math.min(1,dt*4);}
   n.h+=angDiff(targetHeading(n),n.h)*(1-Math.exp(-dt*6));
   const g=n.car.group;g.position.set(n.x,0,n.z);g.rotation.y=n.h;
-  const sp=n.pause>0?0:n.speed;
+  const sp=n.pause>0?0:n.speed*(n.slow===undefined?1:n.slow);
   n.car.spins.forEach(s=>s.rotation.x+=sp*dt*1.8);
   n.car.ch.position.y=sp>0?Math.sin(performance.now()*0.012+n.speed)*0.03:0;
   n.car.pupils.forEach(p=>p.position.x=0);
@@ -488,7 +520,7 @@ function updateNpc(n,dt){
 
 // ---------- thief ----------
 const thiefCar=buildCar({police:false,body:0x5b5478,cabin:0x7a739c});
-const TH={car:thiefCar,axis:'z',dir:1,k:0,speed:16,pause:0,cool:0,x:0,z:0,h:0,flee:true,active:false,state:'idle',t:0,timer:14,away:0,life:0};
+const TH={car:thiefCar,axis:'z',dir:1,k:0,speed:16,pause:0,cool:0,x:0,z:0,h:0,flee:true,id:99,wait:0,slow:1,active:false,state:'idle',t:0,timer:14,away:0,life:0};
 (function(){
   const ch=thiefCar.ch;
   const mask=box(2.05,0.3,0.55,0x2b2340);mask.position.set(0,1.5,1.3);ch.add(mask);
@@ -777,6 +809,7 @@ function update(dt){
   });
 
   updateThief(dt);
+  separateVehicles();
 
   // checkpoint
   const cdx=cp.x-P.x,cdz=cp.z-P.z,cd=Math.hypot(cdx,cdz);
@@ -823,6 +856,7 @@ function update(dt){
     for(let i=0;i<CN;i++){
       cvel[i*3+1]-=16*dt;
       cpos[i*3]+=cvel[i*3]*dt;cpos[i*3+1]+=cvel[i*3+1]*dt;cpos[i*3+2]+=cvel[i*3+2]*dt;
+      if(cpos[i*3+1]<0.1){cpos[i*3+1]=0.1;cvel[i*3+1]=0;cvel[i*3]*=0.8;cvel[i*3+2]*=0.8;}
     }
     cgeo.attributes.position.needsUpdate=true;
     if(clife<=0)cpts.visible=false;
