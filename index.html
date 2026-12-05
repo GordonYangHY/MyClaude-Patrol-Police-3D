@@ -680,6 +680,9 @@ window.addEventListener('keydown',e=>{
   else return;
   e.preventDefault();
 });
+function releaseKeys(){keys.l=keys.r=keys.up=keys.down=false;}
+window.addEventListener('blur',releaseKeys);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseKeys();});
 window.addEventListener('keyup',e=>{
   const k=e.key;
   if(k==='ArrowLeft'||k==='a'||k==='A')keys.l=false;
@@ -832,14 +835,14 @@ function update(dt){
   const fx=Math.sin(P.camH),fz=Math.cos(P.camH);
   const camY=6.6+Math.max(0,P.v)*0.04;
   let want=11+Math.abs(P.v)*0.15;
-  for(let t=want;t>3;t-=1){
+  // walk the whole segment player -> camera; stop short of the first building in the way
+  for(let t=3;t<=want;t+=1){
     const qx=P.x-fx*t,qz=P.z-fz*t;let blocked=false;
     for(let i=0;i<colliders.length;i++){
       const c=colliders[i];
       if(c.h&&c.h>camY-0.8&&Math.abs(qx-c.x)<c.hw+0.8&&Math.abs(qz-c.z)<c.hd+0.8){blocked=true;break;}
     }
-    if(!blocked){want=t;break;}
-    want=3;
+    if(blocked){want=Math.max(3,t-1);break;}
   }
   P.camD+=(want-P.camD)*(1-Math.exp(-dt*(want<P.camD?12:2.5)));
   const tx=P.x-fx*P.camD,tz=P.z-fz*P.camD;
