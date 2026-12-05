@@ -172,14 +172,37 @@ const camera=new THREE.PerspectiveCamera(60,1,0.5,420);
 scene.add(new THREE.HemisphereLight(0xffffff,0xb8e0a0,0.5));
 const sun=new THREE.DirectionalLight(0xffffff,0.55);sun.position.set(30,60,20);scene.add(sun);
 
+// Size from the canvas' real CSS box: on iPad/iPhone window.innerWidth/innerHeight can be stale right after a rotation or window resize
+const cvsEl=document.getElementById('c');
+function vpW(){return cvsEl.clientWidth||window.innerWidth;}
+function vpH(){return cvsEl.clientHeight||window.innerHeight;}
 function resize(){
-  const w=window.innerWidth,h=window.innerHeight;
+  const w=vpW(),h=vpH();
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.75));
   renderer.setSize(w,h,false);
   camera.aspect=w/h;
   camera.userData.baseFov=(w/h<0.85)?74:60;
   camera.updateProjectionMatrix();
 }
-window.addEventListener('resize',resize);resize();
+window.addEventListener('resize',resize);
+// iOS sometimes keeps the old (portrait) layout viewport after a rotation: nudge the viewport meta once to force a re-layout
+function kickViewport(){
+  const m=document.querySelector('meta[name=viewport]');if(!m)return;
+  const c=m.getAttribute('content');
+  m.setAttribute('content',c.replace('initial-scale=1','initial-scale=1.001'));
+  setTimeout(()=>{m.setAttribute('content',c);resize();},60);
+}
+window.addEventListener('orientationchange',()=>{
+  [60,250,700,1500].forEach(t=>setTimeout(resize,t));
+  setTimeout(()=>{
+    const t=screen.orientation&&screen.orientation.type;
+    const physLand=t?t.indexOf('landscape')===0:Math.abs(window.orientation||0)===90;
+    if(physLand!==(vpW()>vpH())&&vpW()===window.innerWidth)kickViewport();
+  },500);
+});
+if(window.visualViewport)window.visualViewport.addEventListener('resize',resize);
+if(window.ResizeObserver)new ResizeObserver(resize).observe(cvsEl);
+resize();
 
 // ---------- toon materials ----------
 const toonGrad=new THREE.DataTexture(new Uint8Array([120,200,255]),3,1,THREE.LuminanceFormat);
@@ -780,7 +803,7 @@ async function enableGyro(){
   gyro.seen=false;gyro.fresh=false;gyro.need=true;gyro.refA=null;gyro.on=true;gyro.prevCruise=cruise;
   window.addEventListener('deviceorientation',onOri);
   setCruise(true);refreshGyroUi();gyro.land=false; // re-centre when landscape mode kicks in
-  toast(window.innerWidth>window.innerHeight?'轉轉手機開車吧 🎮':'請把手機橫過來 🎮');
+  toast(vpW()>vpH()?'轉轉手機開車吧 🎮':'請把手機橫過來 🎮');
   setTimeout(()=>{if(!gyro.on)return;if(!gyro.seen){toast('偵測不到動作感測器');disableGyro();}else if(!gyro.fresh)toast('把手機立起來拿，才抓得到角度');},1500);
 }
 function toggleGyro(){gyro.on?disableGyro():enableGyro();}
@@ -849,7 +872,7 @@ let T=0;
 function update(dt){
   T+=dt;
   // wheel
-  const vpLand=window.innerWidth>window.innerHeight;
+  const vpLand=vpW()>vpH();
   // while a turn is held the OS may auto-rotate to portrait: keep the steering session alive instead of dropping it
   const held=gyro.land&&gyro.fresh&&Math.abs(angDiff(gyro.raw,gyro.zero))>0.35;
   const land=gyro.on&&(vpLand||held);
