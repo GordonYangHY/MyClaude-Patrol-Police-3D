@@ -2,6 +2,9 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>警車小巡邏</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -104,6 +107,21 @@ body.gyro-land .cruise{position:fixed;left:50%;transform:translateX(-50%);bottom
 .card small{display:block;margin-top:10px;color:#6b6590;font-size:12px;font-family:'Noto Sans TC',system-ui,sans-serif}
 #start{background:var(--yellow);border:4px solid var(--ink);border-radius:999px;box-shadow:0 6px 0 var(--ink);font-size:24px;font-weight:800;padding:6px 26px;color:var(--ink)}
 #start:active{transform:translateY(4px);box-shadow:0 2px 0 var(--ink)}
+#intro{overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+.card{box-sizing:border-box;margin:auto}
+/* short landscape screens (browser toolbars eat height): compact intro card */
+@media (max-height:520px){
+  #intro{padding:6px 10px}
+  .card{max-width:min(640px,94vw);padding:8px 16px 10px;border-radius:22px;box-shadow:0 5px 0 var(--ink)}
+  .card h1{font-size:22px;margin:0}
+  .card>div{font-size:13px}
+  .card ul{columns:2;column-gap:14px;margin:4px 0 6px;font-size:12px;line-height:1.45}
+  .card li{break-inside:avoid}
+  .card br{display:none}
+  #start{font-size:19px;padding:3px 20px;box-shadow:0 4px 0 var(--ink)}
+  #gyroStart{font-size:14px;margin:0 0 0 8px;padding:1px 12px}
+  .card small{margin-top:4px;font-size:11px}
+}
 #fail{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px;background:#bfe8ff;color:var(--ink);z-index:20;font-size:18px}
 </style>
 <div id="intro">
@@ -716,7 +734,8 @@ document.getElementById('start').addEventListener('click',()=>{
 });
 // ---------- gyro steering ----------
 const gyro={on:false,seen:false,fresh:false,need:false,refA:null,lastLand:-99,cls:false,raw:0,zero:0,land:false,prevCruise:false};
-const GYRO_GAIN=MAXW/(PI/2),GYRO_DZ=2*PI/180; // 90deg of phone rotation = full lock
+const GYRO_FULL=45*PI/180; // phone rotation (rad) that gives full wheel lock: smaller = more sensitive
+const GYRO_GAIN=MAXW/GYRO_FULL,GYRO_DZ=2*PI/180;
 const DEG=PI/180;
 function scrAngle(){
   if(screen.orientation&&typeof screen.orientation.angle==='number')return screen.orientation.angle;
@@ -768,7 +787,7 @@ gyroBtnEl.addEventListener('click',toggleGyro);
 gyroStartEl.addEventListener('click',toggleGyro);
 document.getElementById('recenter').addEventListener('click',()=>{gyro.zero=gyro.raw;toast('方向盤歸零了');});
 
-document.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
+document.addEventListener('touchmove',e=>{if(e.target.closest&&e.target.closest('#intro'))return;e.preventDefault();},{passive:false}); // intro card may scroll; gameplay may not
 document.addEventListener('gesturestart',e=>e.preventDefault());
 window.addEventListener('keydown',e=>{
   const k=e.key;
