@@ -35,6 +35,11 @@ button{font-family:inherit;cursor:pointer;-webkit-tap-highlight-color:transparen
 .rbtn.on{background:#ff8a8a;transform:translateY(3px);box-shadow:0 1px 0 var(--ink)}
 #toast{position:fixed;left:50%;top:calc(92px + env(safe-area-inset-top));transform:translateX(-50%) scale(.6);opacity:0;background:var(--yellow);border:3px solid var(--ink);border-radius:18px;padding:4px 18px;font-weight:800;font-size:20px;color:var(--ink);white-space:nowrap;pointer-events:none;z-index:6;box-shadow:0 4px 0 var(--ink)}
 #toast.show{animation:pop 1.6s ease forwards}
+#arrest{position:fixed;left:50%;top:32%;transform:translateX(-50%);width:min(46vw,260px);height:20px;border:3px solid var(--ink);background:#fff;border-radius:999px;display:none;z-index:6;overflow:hidden;box-shadow:0 3px 0 var(--ink);pointer-events:none}
+#arrest i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff6b6b,#ffd34d)}
+#bigText{position:fixed;left:50%;top:44%;transform:translate(-50%,-50%) scale(.3);opacity:0;font-size:min(18vw,76px);font-weight:800;color:#ff4d6d;-webkit-text-stroke:5px var(--ink);paint-order:stroke fill;text-shadow:0 6px 0 var(--ink);white-space:nowrap;pointer-events:none;z-index:7}
+#bigText.show{animation:big 1.4s ease forwards}
+@keyframes big{0%{opacity:0;transform:translate(-50%,-50%) scale(.3)}18%{opacity:1;transform:translate(-50%,-50%) scale(1.25)}30%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-70%) scale(1)}}
 @keyframes pop{0%{opacity:0;transform:translateX(-50%) scale(.5)}15%{opacity:1;transform:translateX(-50%) scale(1.1)}25%{transform:translateX(-50%) scale(1)}80%{opacity:1}100%{opacity:0;transform:translateX(-50%) translateY(-10px) scale(1)}}
 /* gyro (tilt-to-steer) mode: landscape only */
 .rbtn.sm{width:44px;height:44px;font-size:20px;display:none}
@@ -62,6 +67,8 @@ body.gyro-land .cruise{position:fixed;left:50%;transform:translateX(-50%);bottom
   </div>
 </div>
 <div id="toast"></div>
+<div id="arrest"><i></i></div>
+<div id="bigText">逮捕！</div>
 
 <style>
 .ctl{position:fixed;left:0;right:0;bottom:0;padding:0 14px calc(14px + env(safe-area-inset-bottom));display:flex;justify-content:space-between;align-items:flex-end;pointer-events:none;z-index:5}
@@ -543,7 +550,12 @@ function updateNpc(n,dt){
           let ch=list[0][0];
           if(n.flee){
             const awx=n.x-P.x,awz=n.z-P.z;let best=-1e9;
-            list.forEach(o=>{
+            let cand=list;
+            if(n.type==='cunning'){
+              if(Math.random()<0.4)cand=[list[Math.floor(Math.random()*list.length)]]; // unpredictable
+              else if(Math.hypot(awx,awz)<20){const tr=list.filter(o=>o[0]!=='s');if(tr.length)cand=tr;} // player close: dive into a turn
+            }
+            cand.forEach(o=>{
               let vx,vz;
               if(o[0]==='s'){vx=n.axis==='x'?n.dir:0;vz=n.axis==='z'?n.dir:0;}
               else{const d=o[0]==='l'?leftD:rightD;vx=n.axis==='z'?d:0;vz=n.axis==='x'?d:0;}
@@ -558,7 +570,7 @@ function updateNpc(n,dt){
           if(ch!=='s'){
             n.axis=n.axis==='z'?'x':'z';
             n.dir=ch==='l'?leftD:rightD;
-            n.k=i;n.cool=10;
+            n.k=i;n.cool=10;if(n.flee)n.turnT=0.6;
           }
           break;
         }
@@ -576,22 +588,53 @@ function updateNpc(n,dt){
 }
 
 // ---------- thief ----------
-const thiefCar=buildCar({police:false,body:0x5b5478,cabin:0x7a739c});
-const TH={car:thiefCar,axis:'z',dir:1,k:0,speed:16,pause:0,cool:0,x:0,z:0,h:0,flee:true,id:99,wait:0,slow:1,active:false,state:'idle',t:0,timer:14,away:0,life:0};
-(function(){
-  const ch=thiefCar.ch;
-  const mask=box(2.05,0.3,0.55,0x2b2340);mask.position.set(0,1.5,1.3);ch.add(mask);
+const THIEF_TYPES={
+  normal:{name:'小偷',emoji:'🦹',body:0x5b5478,cabin:0x7a739c,marker:0xff4d6d,arrow:'#ff6b6b',speed:16,siren:10,fill:1.0,reward:1},
+  fast:{name:'飛車小偷',emoji:'🏎️',body:0xff7a45,cabin:0xffb08a,marker:0xff9f1c,arrow:'#ff9f1c',speed:20,siren:17,fill:1.4,reward:2},
+  cunning:{name:'狡猾小偷',emoji:'🦊',body:0x2f7d57,cabin:0x5fae83,marker:0x2ecc71,arrow:'#2ecc71',speed:16,siren:10,fill:1.0,reward:3}
+};
+const ARREST_R=6,ARREST_SIREN=0.65,ARREST_DRAIN=2;
+function makeThiefCar(type){
+  const T0=THIEF_TYPES[type];
+  const car=buildCar({police:false,body:T0.body,cabin:T0.cabin});
+  const ch=car.ch;
+  if(type==='cunning'){ // sunglasses over the eyes
+    [-1,1].forEach(sg=>{const l=box(0.95,0.5,0.6,0x15121f,0.06);l.position.set(sg*0.62,1.62,1.42);ch.add(l);});
+    const br=box(0.4,0.1,0.5,0x15121f);br.position.set(0,1.68,1.42);ch.add(br);
+  }else{
+    const mask=box(2.05,0.3,0.55,0x2b2340);mask.position.set(0,1.5,1.3);ch.add(mask);
+  }
+  if(type==='fast'){ // rear spoiler
+    [-0.8,0.8].forEach(x=>{const p=box(0.15,0.5,0.15,0x2b2340);p.position.set(x,1.55,-1.9);ch.add(p);});
+    const w=box(2.5,0.14,0.6,0x2b2340,0.08);w.position.set(0,1.85,-1.95);ch.add(w);
+  }
   const bag=ball(1,0xf2d49b,0.12);bag.scale.set(0.65,0.55,0.65);bag.position.set(0,2.95,-0.25);ch.add(bag);
   const tie=box(0.32,0.22,0.32,0xa9774f);tie.position.set(0,3.35,-0.25);ch.add(tie);
   const cv=document.createElement('canvas');cv.width=cv.height=64;const c=cv.getContext('2d');
   c.fillStyle='#2f9e57';c.font='bold 50px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('$',32,36);
   const dm=new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cv),transparent:true,side:THREE.DoubleSide});
   [-1,1].forEach(sg=>{const pl=new THREE.Mesh(new THREE.PlaneGeometry(0.7,0.7),dm);pl.position.set(0,2.95,-0.25+sg*0.66);ch.add(pl);});
-  const cone=new THREE.Mesh(new THREE.ConeGeometry(0.9,1.7,12),M(0xff4d6d));cone.rotation.x=PI;
+  const cone=new THREE.Mesh(new THREE.ConeGeometry(0.9,1.7,12),M(T0.marker));cone.rotation.x=PI;
   const co=new THREE.Mesh(new THREE.ConeGeometry(0.9,1.7,12),OUT);co.scale.setScalar(1.18);cone.add(co);
-  const mk=new THREE.Group();mk.add(cone);mk.position.y=7;thiefCar.group.add(mk);TH.marker=mk;
-  thiefCar.group.visible=false;scene.add(thiefCar.group);
-})();
+  const mk=new THREE.Group();mk.add(cone);mk.position.y=7;car.group.add(mk);car.marker=mk;
+  // handcuff icon shown while being arrested
+  const cc=document.createElement('canvas');cc.width=cc.height=96;const c2=cc.getContext('2d');
+  c2.font='72px sans-serif';c2.textAlign='center';c2.textBaseline='middle';c2.fillText('⛓️',48,52);
+  const cuff=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cc),transparent:true,depthTest:false}));
+  cuff.scale.set(3.2,3.2,1);cuff.position.y=5;cuff.visible=false;car.group.add(cuff);car.cuff=cuff;
+  car.group.visible=false;scene.add(car.group);
+  return car;
+}
+const thiefCars={};Object.keys(THIEF_TYPES).forEach(k=>thiefCars[k]=makeThiefCar(k));
+const TH={car:thiefCars.normal,type:'normal',axis:'z',dir:1,k:0,speed:16,pause:0,cool:0,x:0,z:0,h:0,flee:true,id:99,wait:0,slow:1,turnT:0,arrest:0,active:false,state:'idle',t:0,timer:14,away:0,life:0};
+const arrestEl=document.getElementById('arrest'),arrestFill=arrestEl.firstElementChild,bigEl=document.getElementById('bigText');
+let catchT=0;
+function pickThiefType(){
+  const n=thiefCount,r=Math.random();
+  if(n<2)return 'normal';
+  if(n<5)return r<0.5?'normal':'fast';
+  return r<0.3?'normal':(r<0.65?'fast':'cunning');
+}
 function spawnThief(){
   for(let i=0;i<40;i++){
     const axis=Math.random()<0.5?'x':'z',k=Math.floor(Math.random()*6),dir=Math.random()<0.5?1:-1,a=(Math.random()*2-1)*105;
@@ -600,32 +643,52 @@ function spawnThief(){
     const d=Math.hypot(TH.x-P.x,TH.z-P.z);
     if(d>70&&d<125)break;
   }
-  TH.h=targetHeading(TH);TH.pause=0;TH.cool=0;TH.state='flee';TH.active=true;TH.away=0;TH.life=80;
+  TH.type=pickThiefType();TH.car=thiefCars[TH.type];const ty=THIEF_TYPES[TH.type];
+  TH.h=targetHeading(TH);TH.pause=0;TH.cool=0;TH.turnT=0;TH.arrest=0;TH.state='flee';TH.active=true;TH.away=0;TH.life=80;
   const g=TH.car.group;g.visible=true;g.scale.setScalar(1);g.position.set(TH.x,0,TH.z);g.rotation.y=TH.h;
-  burst(TH.x,3,TH.z);toast('小偷出現了！快追 🦹');sfx.alarm();
+  TH.car.marker.visible=true;TH.car.cuff.visible=false;
+  burst(TH.x,3,TH.z);toast(ty.name+'出現了！快追 '+ty.emoji);sfx.alarm();
+}
+function showArrest(v){
+  if(v>0.02){arrestEl.style.display='block';arrestFill.style.width=Math.min(100,v*100)+'%';}
+  else arrestEl.style.display='none';
 }
 function updateThief(dt){
   if(!started)return;
-  const g=TH.car.group;
+  const g=TH.car.group,ty=THIEF_TYPES[TH.type];
   if(TH.state==='idle'){TH.timer-=dt;if(TH.timer<=0)spawnThief();return;}
   if(TH.state==='flee'){
-    TH.speed=sirenOn?10:16;
+    if(TH.turnT>0)TH.turnT-=dt;
+    const slowTurn=(TH.type==='fast'&&TH.turnT>0)?0.7:1;
+    TH.speed=(sirenOn?ty.siren:ty.speed)*slowTurn;
     updateNpc(TH,dt);
-    TH.marker.position.y=7+Math.sin(T*6)*0.4;TH.marker.rotation.y+=dt*3;
+    TH.car.marker.position.y=7+Math.sin(T*6)*0.4;TH.car.marker.rotation.y+=dt*3;
     TH.life-=dt;
     const td=Math.hypot(P.x-TH.x,P.z-TH.z);
     TH.away=td>130?TH.away+dt:0;
-    if(td<4.6){
-      thiefCount++;tcEl.textContent=thiefCount;sfx.chime();sfx.honk();burst(TH.x,3,TH.z);
-      toast('抓到小偷啦！🎉');TH.state='caught';TH.t=0.8;TH.active=false;
+    // arrest bar: fills while the police car stays close, drains twice as fast when it falls back
+    const fill=ty.fill*(sirenOn?ARREST_SIREN:1);
+    if(td<ARREST_R)TH.arrest+=dt/fill;else TH.arrest-=dt*ARREST_DRAIN/ty.fill;
+    TH.arrest=clamp(TH.arrest,0,1);
+    showArrest(TH.arrest);
+    if(TH.arrest>=1){
+      thiefCount++;tcEl.textContent=thiefCount;score+=ty.reward;scEl.textContent=score;
+      sfx.chime();sfx.honk();burst(TH.x,3,TH.z);
+      toast('抓到'+ty.name+'啦！🎉 +'+ty.reward+'⭐');
+      bigEl.classList.remove('show');void bigEl.offsetWidth;bigEl.classList.add('show');
+      TH.car.marker.visible=false;TH.car.cuff.visible=true;
+      showArrest(0);TH.state='caught';TH.t=1.6;TH.active=false;catchT=1.4;
     }else if(TH.life<=0||TH.away>8){
-      toast('小偷跑掉了…下次再抓！');g.visible=false;TH.state='idle';TH.timer=8+Math.random()*4;TH.active=false;
+      toast(ty.name+'跑掉了…下次再抓！');g.visible=false;TH.state='idle';TH.timer=8+Math.random()*4;TH.active=false;TH.arrest=0;showArrest(0);
     }
     return;
   }
   if(TH.state==='caught'){
-    TH.t-=dt;g.rotation.y+=dt*14;g.scale.setScalar(Math.max(0.01,TH.t/0.8));
-    if(TH.t<=0){g.visible=false;TH.state='idle';TH.timer=10+Math.random()*8;}
+    TH.t-=dt;
+    const e=1.6-TH.t; // 0..1.6: stop, bounce, handcuffs, then shrink away
+    if(e<0.9){const b=Math.abs(Math.sin(e*PI*3))*Math.exp(-e*2.2);g.scale.set(1+b*0.25,1-b*0.2,1+b*0.25);TH.car.cuff.position.y=5+Math.sin(T*10)*0.15;}
+    else{g.scale.setScalar(Math.max(0.01,(TH.t/0.7)));g.rotation.y+=dt*10;}
+    if(TH.t<=0){g.visible=false;g.scale.setScalar(1);TH.car.cuff.visible=false;TH.state='idle';TH.timer=10+Math.random()*8;}
   }
 }
 
@@ -943,6 +1006,10 @@ function update(dt){
     }
   });
 
+  if(TH.active){
+    const dx=P.x-TH.x,dz=P.z-TH.z,d=Math.hypot(dx,dz);
+    if(d<3.9){const p=(3.9-d)/(d||1);P.x+=dx*p*0.7;P.z+=dz*p*0.7;P.v*=Math.exp(-dt*3);if(Math.abs(P.v)>3)bump(T);}
+  }
   updateThief(dt);
   separateVehicles();
 
@@ -957,8 +1024,8 @@ function update(dt){
   const tdx2=tgX-P.x,tdz2=tgZ-P.z;
   const rel=angDiff(Math.atan2(tdx2,tdz2),P.h);
   arrowEl.style.transform='rotate('+(-rel*180/PI)+'deg)';
-  arrowPath.setAttribute('fill',TH.active?'#ff6b6b':'#ffd34d');
-  distEl.textContent=(TH.active?'🦹 ':'')+Math.round(Math.hypot(tdx2,tdz2))+' m';
+  arrowPath.setAttribute('fill',TH.active?THIEF_TYPES[TH.type].arrow:'#ffd34d');
+  distEl.textContent=(TH.active?THIEF_TYPES[TH.type].emoji+' ':'')+Math.round(Math.hypot(tdx2,tdz2))+' m';
   cp.star.rotation.y=T*2;cp.star.position.y=5+Math.sin(T*3)*0.5;
   cp.ring.scale.setScalar(1+Math.sin(T*4)*0.08);
 
@@ -1018,8 +1085,10 @@ function update(dt){
   camera.position.x+=(tx-camera.position.x)*(1-Math.exp(-dt*9));
   camera.position.y+=(camY-camera.position.y)*(1-Math.exp(-dt*6));
   camera.position.z+=(tz-camera.position.z)*(1-Math.exp(-dt*9));
-  camera.lookAt(P.x+fx*5,1.4,P.z+fz*5);
-  const fov=camera.userData.baseFov+Math.abs(P.v)*0.25;
+  let cz=0;
+  if(catchT>0){catchT-=dt;cz=Math.sin(PI*clamp(1-catchT/1.4,0,1));}
+  camera.lookAt(P.x+fx*5+(TH.x-P.x-fx*5)*0.85*cz,1.4+0.2*cz,P.z+fz*5+(TH.z-P.z-fz*5)*0.85*cz);
+  const fov=camera.userData.baseFov+Math.abs(P.v)*0.25-14*cz;
   if(Math.abs(camera.fov-fov)>0.05){camera.fov=fov;camera.updateProjectionMatrix();}
 }
 
