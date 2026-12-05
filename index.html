@@ -32,6 +32,17 @@ button{font-family:inherit;cursor:pointer;-webkit-tap-highlight-color:transparen
 #toast{position:fixed;left:50%;top:calc(92px + env(safe-area-inset-top));transform:translateX(-50%) scale(.6);opacity:0;background:var(--yellow);border:3px solid var(--ink);border-radius:18px;padding:4px 18px;font-weight:800;font-size:20px;color:var(--ink);white-space:nowrap;pointer-events:none;z-index:6;box-shadow:0 4px 0 var(--ink)}
 #toast.show{animation:pop 1.6s ease forwards}
 @keyframes pop{0%{opacity:0;transform:translateX(-50%) scale(.5)}15%{opacity:1;transform:translateX(-50%) scale(1.1)}25%{transform:translateX(-50%) scale(1)}80%{opacity:1}100%{opacity:0;transform:translateX(-50%) translateY(-10px) scale(1)}}
+/* gyro (tilt-to-steer) mode: landscape only */
+.rbtn.sm{width:44px;height:44px;font-size:20px;display:none}
+body.gyro-on .rbtn.sm{display:block}
+body.gyro-land #wheel{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);width:96px;pointer-events:none}
+body.gyro-land .pcol,body.gyro-land .pedals{display:contents}
+body.gyro-land .pedal{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));pointer-events:auto;width:92px;height:92px}
+body.gyro-land .pedal.brake{left:calc(18px + env(safe-area-inset-left))}
+body.gyro-land .pedal.gas{right:calc(18px + env(safe-area-inset-right));width:104px;height:104px}
+body.gyro-land .cruise{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(112px + env(safe-area-inset-bottom));pointer-events:auto}
+#gyroStart{margin-top:10px;background:#fff;border:3px solid var(--ink);border-radius:999px;box-shadow:0 4px 0 var(--ink);font-size:17px;font-weight:800;padding:2px 16px;color:var(--ink)}
+#gyroStart.on{background:#7be495}
 </style>
 <div class="hud">
   <div class="stats"><div class="pill">⭐ <span id="sc">0</span></div><div class="pill sm2">🦹 <span id="tc">0</span></div></div>
@@ -40,6 +51,8 @@ button{font-family:inherit;cursor:pointer;-webkit-tap-highlight-color:transparen
     <div class="d" id="dist">0 m</div>
   </div>
   <div class="side">
+    <button class="rbtn sm" id="recenter" aria-label="重新歸零">⟲</button>
+    <button class="rbtn" id="gyroBtn" aria-label="重力方向盤">🎮</button>
     <button class="rbtn" id="siren" aria-label="警笛">🚨</button>
     <button class="rbtn" id="honk" aria-label="喇叭">📢</button>
   </div>
@@ -104,7 +117,9 @@ button{font-family:inherit;cursor:pointer;-webkit-tap-highlight-color:transparen
       <li>🦹 小偷出現就追上去，碰到他就抓住！開警笛他會嚇得跑比較慢</li>
       <li>🚨 可以開警笛、按喇叭</li>
     </ul>
-    <button id="start">開始巡邏</button>
+    <button id="start">開始巡邏</button><br>
+    <button id="gyroStart">🎮 重力方向盤：關</button>
+    <small>重力方向盤：橫向拿手機，像轉方向盤一樣轉動手機（需要 iPhone/Android 的動作感測器授權）</small>
     <small>電腦：方向鍵或 WASD 駕駛，空白鍵警笛，H 喇叭</small>
   </div>
 </div>
@@ -693,12 +708,63 @@ function bindPedal(id,setter){
 }
 bindPedal('gas',v=>padGas=v);
 bindPedal('brake',v=>padBrake=v);
-document.getElementById('cruise').addEventListener('click',e=>{cruise=!cruise;e.currentTarget.classList.toggle('on',cruise);initAudio();});
+document.getElementById('cruise').addEventListener('click',()=>{setCruise(!cruise);initAudio();});
 document.getElementById('siren').addEventListener('click',()=>setSiren(!sirenOn));
 document.getElementById('honk').addEventListener('click',()=>{initAudio();sfx.honk();});
 document.getElementById('start').addEventListener('click',()=>{
   initAudio();started=true;document.getElementById('intro').classList.add('hidden');toast('出發巡邏囉！');
 });
+// ---------- gyro steering ----------
+const gyro={on:false,seen:false,raw:0,zero:0,land:false,prevCruise:false};
+const GYRO_GAIN=MAXW/(PI/2),GYRO_DZ=2*PI/180; // 90deg of phone rotation = full lock
+const DEG=PI/180;
+function scrAngle(){
+  if(screen.orientation&&typeof screen.orientation.angle==='number')return screen.orientation.angle;
+  return typeof window.orientation==='number'?window.orientation:0;
+}
+function onOri(e){
+  if(e.beta==null||e.gamma==null)return;
+  gyro.seen=true;
+  const b=e.beta*DEG,g=e.gamma*DEG;
+  // world "up" in device coordinates, then in screen coordinates
+  const ux=-Math.cos(b)*Math.sin(g),uy=Math.sin(b),A=scrAngle()*DEG;
+  const sx=ux*Math.cos(A)-uy*Math.sin(A),sy=ux*Math.sin(A)+uy*Math.cos(A);
+  if(Math.hypot(sx,sy)<0.35)return; // phone lying flat: roll undefined, keep last value
+  gyro.raw=-Math.atan2(sx,sy); // clockwise positive, like wheelAngle
+}
+const gyroBtnEl=document.getElementById('gyroBtn'),gyroStartEl=document.getElementById('gyroStart');
+function refreshGyroUi(){
+  document.body.classList.toggle('gyro-on',gyro.on);
+  gyroBtnEl.classList.toggle('on',gyro.on);
+  gyroStartEl.classList.toggle('on',gyro.on);
+  gyroStartEl.textContent='🎮 重力方向盤：'+(gyro.on?'開':'關');
+}
+function setCruise(v){cruise=v;document.getElementById('cruise').classList.toggle('on',v);}
+function disableGyro(){
+  if(!gyro.on)return;
+  gyro.on=false;window.removeEventListener('deviceorientation',onOri);
+  setCruise(gyro.prevCruise);refreshGyroUi();
+}
+async function enableGyro(){
+  initAudio();
+  if(typeof DeviceOrientationEvent==='undefined'){toast('這個裝置不支援重力感知');return;}
+  try{
+    if(typeof DeviceOrientationEvent.requestPermission==='function'){
+      const r=await DeviceOrientationEvent.requestPermission();
+      if(r!=='granted'){toast('沒有授權動作感測器');return;}
+    }
+  }catch(err){toast('無法開啟動作感測器');return;}
+  gyro.seen=false;gyro.on=true;gyro.prevCruise=cruise;
+  window.addEventListener('deviceorientation',onOri);
+  setCruise(true);refreshGyroUi();gyro.land=false; // re-centre when landscape mode kicks in
+  toast(window.innerWidth>window.innerHeight?'轉轉手機開車吧 🎮':'請把手機橫過來 🎮');
+  setTimeout(()=>{if(gyro.on&&!gyro.seen){toast('偵測不到動作感測器');disableGyro();}},1500);
+}
+function toggleGyro(){gyro.on?disableGyro():enableGyro();}
+gyroBtnEl.addEventListener('click',toggleGyro);
+gyroStartEl.addEventListener('click',toggleGyro);
+document.getElementById('recenter').addEventListener('click',()=>{gyro.zero=gyro.raw;toast('方向盤歸零了');});
+
 document.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
 document.addEventListener('gesturestart',e=>e.preventDefault());
 window.addEventListener('keydown',e=>{
@@ -760,8 +826,19 @@ let T=0;
 function update(dt){
   T+=dt;
   // wheel
+  const land=gyro.on&&window.innerWidth>window.innerHeight;
+  if(land!==gyro.land){
+    gyro.land=land;document.body.classList.toggle('gyro-land',land);
+    if(land){gyro.zero=gyro.raw;wDrag=null;} // current pose becomes straight-ahead
+  }
   if(!wDrag){
     if(keys.l||keys.r){wheelAngle=clamp(wheelAngle+((keys.r?1:0)-(keys.l?1:0))*4.2*dt,-MAXW,MAXW);}
+    else if(land){
+      let a=angDiff(gyro.raw,gyro.zero);
+      a=Math.abs(a)<GYRO_DZ?0:a-Math.sign(a)*GYRO_DZ;
+      const tgt=clamp(a*GYRO_GAIN,-MAXW,MAXW);
+      wheelAngle+=(tgt-wheelAngle)*(1-Math.exp(-dt*18));
+    }
     else wheelAngle*=Math.exp(-dt*5);
   }
   wheelSvg.style.transform='rotate('+(wheelAngle*180/PI)+'deg)';
